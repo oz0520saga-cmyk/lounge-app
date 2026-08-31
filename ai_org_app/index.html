@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI組織 - ドット絵ワークフロー</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="crt">
+
+  <header class="app-header">
+    <h1>🏢 AI組織シミュレーター</h1>
+    <p class="subtitle">Claudeで動くマルチエージェント組織を、2Dレトロドット絵の作業工程で可視化</p>
+  </header>
+
+  <section class="panel settings-panel" id="settingsPanel">
+    <button class="collapse-btn" id="settingsToggle" type="button">⚙ 設定 ▾</button>
+    <div class="settings-body" id="settingsBody">
+      <div class="field-row">
+        <label for="apiKey">Anthropic APIキー</label>
+        <input type="password" id="apiKey" placeholder="sk-ant-..." autocomplete="off" />
+        <label class="checkbox-label"><input type="checkbox" id="saveKey" /> このブラウザに保存する</label>
+      </div>
+      <div class="field-row">
+        <label for="model">モデル</label>
+        <select id="model">
+          <option value="claude-sonnet-5" selected>claude-sonnet-5</option>
+          <option value="claude-opus-5">claude-opus-5</option>
+          <option value="claude-haiku-4-5-20251001">claude-haiku-4-5-20251001</option>
+        </select>
+      </div>
+      <p class="warning-text">
+        ⚠ APIキーはこの端末のブラウザ内でのみ使用し、Anthropic API (api.anthropic.com) に直接送信されます。
+        共有PCや公開デプロイでは保存しないでください。
+      </p>
+    </div>
+  </section>
+
+  <section class="panel task-panel">
+    <div class="field-row">
+      <label for="taskInput">依頼したいタスク</label>
+      <input type="text" id="taskInput" placeholder="例: 新商品のランディングページを作る" />
+    </div>
+    <div class="button-row">
+      <button id="sampleBtn" type="button" class="btn secondary">サンプルを試す</button>
+      <button id="startBtn" type="button" class="btn primary">🚀 組織に依頼する</button>
+      <button id="resetBtn" type="button" class="btn secondary">リセット</button>
+    </div>
+  </section>
+
+  <section class="stage-labels">
+    <div class="stage-label" style="left:60px">依頼</div>
+    <div class="stage-label" style="left:280px">対応中</div>
+    <div class="stage-label" style="left:520px">レビュー</div>
+    <div class="stage-label" style="left:740px">完了</div>
+  </section>
+
+  <section class="office-wrap">
+    <canvas id="scene" width="900" height="440"></canvas>
+    <div id="overlay" class="overlay"></div>
+  </section>
+
+  <section class="panel log-panel">
+    <div class="log-header">📜 作業ログ</div>
+    <div id="log" class="log-body"></div>
+  </section>
+
+  <section class="panel report-panel hidden" id="reportPanel">
+    <div class="log-header">✅ 完了報告</div>
+    <div id="reportBody" class="report-body"></div>
+  </section>
+
+</div>
+<script src="app.js"></script>
+</body>
+</html>
