@@ -113,14 +113,92 @@ function drawDesk(cx, groundY, kind) {
   }
 }
 
+// --------------------------------------------------------------------------
+// ドット絵スプライト定義
+// 半身分（外側→中心）9列 x 19行のテンプレートを左右反転して 18列の
+// 対称なキャラクターを作る、昔ながらのチビキャラ風ピクセルアート。
+// トークン: .=透明 h=髪 s=肌 e=目 b=シャツ B=シャツ影 l=ズボン L=ズボン影 f=靴
+// --------------------------------------------------------------------------
+const SPRITE_PX = 3;
+const HALF_TEMPLATE = [
+  "......hhh", // 0  髪（頭頂）
+  "....hhhhh", // 1  髪
+  "...hhhhhh", // 2  髪
+  "..hhsssss", // 3  生え際・額
+  "..hhssess", // 4  目
+  "..sssssss", // 5  頬
+  "...ssssss", // 6  あご
+  "....sssss", // 7  あご先
+  ".BBbbbbbb", // 8  肩
+  ".BBbbbbbb", // 9  肩
+  "..Bbbbbbb", // 10 二の腕
+  "..sbbbbbb", // 11 手
+  "..bbbbbbb", // 12 腰
+  "..BBBBBBB", // 13 ベルト
+  "...llll..", // 14 脚
+  "...LLLL..", // 15 脚（影）
+  "...llll..", // 16 脚
+  "...ffff..", // 17 靴
+  "...ffff..", // 18 靴
+];
+const SPRITE_ROWS = HALF_TEMPLATE.length;
+const SPRITE_COLS = HALF_TEMPLATE[0].length * 2;
+
+function shade(hex, amt) {
+  const num = parseInt(hex.slice(1), 16);
+  const clamp = (v) => Math.max(0, Math.min(255, v));
+  const r = clamp((num >> 16) + amt);
+  const g = clamp(((num >> 8) & 0xff) + amt);
+  const b = clamp((num & 0xff) + amt);
+  return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+}
+
+function tokenColor(token, p) {
+  switch (token) {
+    case "h": return p.hair;
+    case "s": return p.skin;
+    case "e": return "#1a1a2e";
+    case "b": return p.shirt;
+    case "B": return shade(p.shirt, -35);
+    case "l": return p.pants;
+    case "L": return shade(p.pants, -25);
+    case "f": return "#161616";
+    case "a": return "#1a1a1a";
+    case "t": return p.accent;
+    case "d": return "#1a1a1a";
+    case "c": return "#d9d2c0";
+    default: return null;
+  }
+}
+
+function buildGrid(def) {
+  const grid = HALF_TEMPLATE.map((row) => {
+    const half = row.split("");
+    return half.concat(half.slice().reverse());
+  });
+  if (def.hasGlasses) {
+    for (const c of [7, 8, 9, 10]) grid[3][c] = "a";
+  }
+  if (def.hasTie) {
+    for (const r of [9, 10, 11]) for (const c of [8, 9]) grid[r][c] = "t";
+  }
+  if (def.hasHeadset) {
+    for (const r of [4, 5]) for (const c of [0, 17]) grid[r][c] = "d";
+  }
+  if (def.hasClipboard) {
+    for (const r of [10, 11]) for (const c of [16, 17]) grid[r][c] = "c";
+  }
+  return grid;
+}
+
 function drawChar(id, timeMs) {
   const def = CHARACTERS[id];
   const cs = state.charState[id];
   const p = def.palette;
-  const U = 5; // pixel unit size
+  if (!def.__grid) def.__grid = buildGrid(def);
+  const grid = def.__grid;
 
   let bob = Math.sin(timeMs / 400 + def.x) * 2;
-  let extraRotate = 0;
   let bubbleText = null;
   let bubbleClass = "";
 
@@ -138,75 +216,22 @@ function drawChar(id, timeMs) {
 
   const cx = def.x;
   const groundY = def.y;
-  const topY = groundY - 12 * U + bob;
+  const w = SPRITE_COLS * SPRITE_PX;
+  const h = SPRITE_ROWS * SPRITE_PX;
+  const left = cx - w / 2;
+  const topY = groundY - h + bob;
 
   ctx.save();
-  ctx.translate(cx, topY);
-
-  // 脚
-  ctx.fillStyle = p.pants;
-  ctx.fillRect(-2 * U, 8 * U, 2 * U, 4 * U);
-  ctx.fillRect(0, 8 * U, 2 * U, 4 * U);
-  // 靴
-  ctx.fillStyle = "#111";
-  ctx.fillRect(-2 * U, 11 * U, 2 * U, U);
-  ctx.fillRect(0, 11 * U, 2 * U, U);
-
-  // 胴（シャツ）
-  ctx.fillStyle = p.shirt;
-  ctx.fillRect(-3 * U, 4 * U, 6 * U, 4 * U);
-  // 腕
-  ctx.fillStyle = p.shirt;
-  ctx.fillRect(-4 * U, 4 * U, U, 3 * U);
-  ctx.fillRect(3 * U, 4 * U, U, 3 * U);
-  ctx.fillStyle = p.skin;
-  ctx.fillRect(-4 * U, 7 * U, U, U);
-  ctx.fillRect(3 * U, 7 * U, U, U);
-
-  if (def.hasTie) {
-    ctx.fillStyle = def.palette.accent;
-    ctx.fillRect(-U / 2, 4 * U, U, 3 * U);
+  for (let r = 0; r < SPRITE_ROWS; r++) {
+    for (let c = 0; c < SPRITE_COLS; c++) {
+      const token = grid[r][c];
+      if (token === ".") continue;
+      const color = tokenColor(token, p);
+      if (!color) continue;
+      ctx.fillStyle = color;
+      ctx.fillRect(left + c * SPRITE_PX, topY + r * SPRITE_PX, SPRITE_PX, SPRITE_PX);
+    }
   }
-
-  // 頭
-  ctx.fillStyle = p.skin;
-  ctx.fillRect(-2 * U, 0, 4 * U, 4 * U);
-  // 髪
-  ctx.fillStyle = p.hair;
-  ctx.fillRect(-2 * U, -1 * U, 4 * U, 2 * U);
-  ctx.fillRect(-2 * U, U, U, 2 * U);
-  ctx.fillRect(U, U, U, 2 * U);
-  // 目
-  ctx.fillStyle = "#111";
-  ctx.fillRect(-1 * U, 2 * U, U * 0.6, U * 0.6);
-  ctx.fillRect(0.4 * U, 2 * U, U * 0.6, U * 0.6);
-
-  if (def.hasGlasses) {
-    ctx.strokeStyle = "#111";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(-1.2 * U, 1.8 * U, U, U);
-    ctx.strokeRect(0.2 * U, 1.8 * U, U, U);
-  }
-  if (def.hasBeret) {
-    ctx.fillStyle = p.hair;
-    ctx.beginPath();
-    ctx.ellipse(0, -1.2 * U, 2.6 * U, U, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  if (def.hasHeadset) {
-    ctx.strokeStyle = "#222";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, U, 2.3 * U, Math.PI * 1.1, Math.PI * 1.9);
-    ctx.stroke();
-    ctx.fillStyle = "#222";
-    ctx.fillRect(-2.4 * U, 1.6 * U, U * 0.5, U * 0.8);
-  }
-  if (def.hasClipboard) {
-    ctx.fillStyle = "#d9d2c0";
-    ctx.fillRect(3.4 * U, 6 * U, U, 1.4 * U);
-  }
-
   ctx.restore();
 
   return { bubbleText, bubbleClass, cx, topY };
@@ -303,7 +328,7 @@ function showStatusBubble(id, text, ms = 2200) {
   const el = document.createElement("div");
   el.className = "bubble";
   el.style.left = toCssX(def.x) + "px";
-  el.style.top = (toCssY(def.y) - 12 * 5 - 10) + "px";
+  el.style.top = (toCssY(def.y) - SPRITE_ROWS * SPRITE_PX - 10) + "px";
   el.textContent = text;
   overlay.appendChild(el);
   const timer = setTimeout(() => { el.remove(); delete statusBubbleEls[id]; }, ms);
