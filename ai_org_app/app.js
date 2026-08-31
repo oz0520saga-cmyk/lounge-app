@@ -10,44 +10,75 @@ const ANTHROPIC_VERSION = "2023-06-01";
 const STORAGE_KEY = "ai_org_app_api_key";
 
 // --------------------------------------------------------------------------
-// キャラクター定義（デスク座標はキャンバス 900x440 基準、足元のアンカー座標）
+// キャラクター定義（座標はアイソメトリック床の (d, p) から算出。d=奥行き, p=左右位置）
 // --------------------------------------------------------------------------
 const CHARACTERS = {
   ceo: {
-    name: "社長", x: 90, y: 110,
+    name: "社長",
     palette: { hair: "#d9b23c", skin: "#f4c99a", shirt: "#1c2a4a", pants: "#10182c", accent: "#c0392b" },
     hasTie: true,
   },
   pm: {
-    name: "PM", x: 300, y: 110,
+    name: "PM",
     palette: { hair: "#5b3a29", skin: "#f4c99a", shirt: "#2e6da4", pants: "#1c2a4a", accent: "#e8e8e8" },
     hasClipboard: true,
   },
   eng: {
-    name: "エンジニア", x: 150, y: 330,
+    name: "エンジニア",
     palette: { hair: "#2b2b2b", skin: "#e8b98a", shirt: "#3aa655", pants: "#22304d", accent: "#111" },
     hasGlasses: true,
   },
   des: {
-    name: "デザイナー", x: 450, y: 330,
+    name: "デザイナー",
     palette: { hair: "#a94fae", skin: "#f4c99a", shirt: "#e07bb0", pants: "#3a2a4a", accent: "#f7d51d" },
     hasBeret: true,
   },
   qa: {
-    name: "QA", x: 700, y: 330,
+    name: "QA",
     palette: { hair: "#4a4a4a", skin: "#e8b98a", shirt: "#d9a441", pants: "#2a2a2a", accent: "#111" },
     hasHeadset: true,
   },
 };
 
+// --------------------------------------------------------------------------
+// アイソメトリック座標系
+// --------------------------------------------------------------------------
+const ISO = { tileW: 100, tileH: 50, originX: 450, originY: 70 };
+function isoPos(d, p) {
+  return { x: ISO.originX + p * (ISO.tileW / 2), y: ISO.originY + d * (ISO.tileH / 2) };
+}
+
+// デスク配置（d=奥行き, p=左右位置） screenColor はモニター画面の色
+const DESKS = [
+  { id: "ceo", d: 3, p: -3, screen: "#f7d51d" },
+  { id: "pm", d: 3, p: 3, screen: "#4fd6be" },
+  { id: "eng", d: 7, p: -4, screen: "#3aa655" },
+  { id: "des", d: 7, p: 0, screen: "#e07bb0" },
+  { id: "qa", d: 7, p: 4, screen: "#d9a441" },
+];
+for (const cfg of DESKS) {
+  const pos = isoPos(cfg.d, cfg.p);
+  CHARACTERS[cfg.id].x = pos.x;
+  CHARACTERS[cfg.id].y = pos.y;
+  CHARACTERS[cfg.id].deskScreenColor = cfg.screen;
+}
+
+// 観葉植物・本棚・自販機などの小物（見た目だけの装飾）
+const PROPS = [
+  { kind: "plant", d: 1, p: -1 },
+  { kind: "bookshelf", d: 4, p: -6.2 },
+  { kind: "vending", d: 4, p: 6.2 },
+  { kind: "plant", d: 8.5, p: -5.5 },
+];
+
 // 作業工程の各レーンの目印座標（カードのアニメーション先）
 const LANES = {
-  backlog: { x: 300, y: 190 },
-  eng: { x: 150, y: 260 },
-  des: { x: 450, y: 260 },
-  pmwork: { x: 300, y: 260 },
-  qa: { x: 700, y: 260 },
-  done: { x: 800, y: 110 },
+  backlog: { x: CHARACTERS.pm.x, y: CHARACTERS.pm.y - 78 },
+  eng: { x: CHARACTERS.eng.x, y: CHARACTERS.eng.y - 62 },
+  des: { x: CHARACTERS.des.x, y: CHARACTERS.des.y - 62 },
+  pmwork: { x: CHARACTERS.pm.x, y: CHARACTERS.pm.y - 62 },
+  qa: { x: CHARACTERS.qa.x, y: CHARACTERS.qa.y - 62 },
+  done: { x: isoPos(1, 5.5).x, y: isoPos(1, 5.5).y - 40 },
 };
 
 const state = {
@@ -58,58 +89,96 @@ const state = {
 for (const id of Object.keys(CHARACTERS)) state.charState[id] = { mode: "idle", since: performance.now() };
 
 // --------------------------------------------------------------------------
-// キャンバス描画（矩形ベースのレトロ・ドット絵キャラクター）
+// キャンバス描画（アイソメトリック風オフィス + ドット絵キャラクター）
 // --------------------------------------------------------------------------
 const canvas = document.getElementById("scene");
 const ctx = canvas.getContext("2d");
 ctx.imageSmoothingEnabled = false;
 
-function drawDesk(cx, groundY, kind) {
-  const w = 70, h = 14;
-  ctx.fillStyle = "#5a4632";
-  ctx.fillRect(cx - w / 2, groundY, w, h);
-  ctx.fillStyle = "#3d2f20";
-  ctx.fillRect(cx - w / 2, groundY + h - 4, w, 4);
+function polyFill(pts, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.closePath();
+  ctx.fill();
+}
 
-  // アイテム
-  ctx.fillStyle = "#000";
-  if (kind === "whiteboard") {
-    ctx.fillStyle = "#eee";
-    ctx.fillRect(cx - 24, groundY - 46, 48, 34);
-    ctx.strokeStyle = "#999";
-    ctx.strokeRect(cx - 24, groundY - 46, 48, 34);
-    ctx.strokeStyle = "#3aa";
-    ctx.beginPath();
-    ctx.moveTo(cx - 16, groundY - 30); ctx.lineTo(cx - 2, groundY - 20); ctx.lineTo(cx + 16, groundY - 34);
-    ctx.stroke();
-  } else if (kind === "monitor") {
-    ctx.fillStyle = "#222";
-    ctx.fillRect(cx - 14, groundY - 18, 28, 18);
-    ctx.fillStyle = "#3aa655";
-    ctx.fillRect(cx - 11, groundY - 15, 22, 12);
-  } else if (kind === "palette") {
-    ctx.fillStyle = "#e0c9a6";
-    ctx.beginPath();
-    ctx.ellipse(cx, groundY - 8, 14, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ["#e07bb0", "#f7d51d", "#4fd6be", "#3aa655"].forEach((c, i) => {
-      ctx.fillStyle = c;
-      ctx.beginPath();
-      ctx.arc(cx - 8 + i * 5, groundY - 9, 2, 0, Math.PI * 2);
-      ctx.fill();
-    });
-  } else if (kind === "clipboard") {
-    ctx.fillStyle = "#d9d2c0";
-    ctx.fillRect(cx - 8, groundY - 20, 16, 20);
-    ctx.strokeStyle = "#333";
-    ctx.strokeRect(cx - 8, groundY - 20, 16, 20);
-  } else if (kind === "plant") {
-    ctx.fillStyle = "#7a5230";
-    ctx.fillRect(cx - 6, groundY - 10, 12, 10);
+// 床タイル1枚（ひし形）
+function drawFloorTile(gx, gy, color) {
+  const cx = ISO.originX + (gx - gy) * (ISO.tileW / 2);
+  const cy = ISO.originY + (gx + gy) * (ISO.tileH / 2);
+  const hw = ISO.tileW / 2, hh = ISO.tileH / 2;
+  const pts = [{ x: cx, y: cy - hh }, { x: cx + hw, y: cy }, { x: cx, y: cy + hh }, { x: cx - hw, y: cy }];
+  polyFill(pts, color);
+  ctx.strokeStyle = "rgba(0,0,0,0.06)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.closePath();
+  ctx.stroke();
+}
+
+// アイソメトリックな箱（天面 + 左右2面）。baseX,baseY はタイル中心（床レベル）
+function drawIsoBox(baseX, baseY, halfW, halfH, ht, colTop, colLeft, colRight) {
+  const topCy = baseY - ht;
+  const N = { x: baseX, y: topCy - halfH };
+  const E = { x: baseX + halfW, y: topCy };
+  const S = { x: baseX, y: topCy + halfH };
+  const W = { x: baseX - halfW, y: topCy };
+  polyFill([W, S, { x: S.x, y: S.y + ht }, { x: W.x, y: W.y + ht }], colLeft);
+  polyFill([S, E, { x: E.x, y: E.y + ht }, { x: S.x, y: S.y + ht }], colRight);
+  polyFill([N, E, S, W], colTop);
+}
+
+function drawDeskUnit(cfg, bubbles, timeMs) {
+  const pos = isoPos(cfg.d, cfg.p);
+  const info = drawChar(cfg.id, timeMs);
+  if (info.bubbleText) bubbles.push({ id: cfg.id, ...info });
+
+  drawIsoBox(pos.x, pos.y, 46, 20, 24, "#9a7a52", "#5c4530", "#7a5a3a");
+
+  // モニター（顔の横にオフセットした小さな平面パネル）
+  const monX = pos.x + 22;
+  const monY = pos.y - 24 - 20; // デスク奥端の高さ
+  ctx.fillStyle = "#232323";
+  ctx.fillRect(monX - 10, monY - 16, 20, 14);
+  ctx.fillStyle = cfg.screen;
+  ctx.fillRect(monX - 7, monY - 13, 14, 8);
+  ctx.fillStyle = "#232323";
+  ctx.fillRect(monX - 3, monY - 2, 6, 3);
+
+  // キーボード
+  drawIsoBox(pos.x - 16, pos.y + 2, 9, 5, 2, "#e8e4da", "#c9c3b3", "#d8d2c0");
+}
+
+function drawProp(prop) {
+  const pos = isoPos(prop.d, prop.p);
+  if (prop.kind === "plant") {
+    drawIsoBox(pos.x, pos.y, 12, 7, 12, "#8a5a34", "#5a3a20", "#6f4527");
     ctx.fillStyle = "#2f8f4e";
     ctx.beginPath();
-    ctx.arc(cx, groundY - 16, 10, 0, Math.PI * 2);
+    ctx.ellipse(pos.x, pos.y - 34, 16, 12, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.fillStyle = "#3aa655";
+    ctx.beginPath();
+    ctx.ellipse(pos.x - 8, pos.y - 40, 10, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (prop.kind === "bookshelf") {
+    drawIsoBox(pos.x, pos.y, 24, 12, 46, "#6b4a2c", "#3f2b18", "#57391f");
+    ["#c0392b", "#4fd6be", "#f7d51d", "#2e6da4"].forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(pos.x - 16 + i * 8, pos.y - 60, 5, 14);
+    });
+  } else if (prop.kind === "vending") {
+    drawIsoBox(pos.x, pos.y, 16, 9, 40, "#2e6da4", "#1c3f5e", "#255580");
+    ctx.fillStyle = "#dff3ff";
+    ctx.fillRect(pos.x - 8, pos.y - 46, 16, 20);
+    ["#f7d51d", "#e07bb0", "#4fd6be"].forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(pos.x - 6 + i * 5, pos.y - 20, 3, 3);
+    });
   }
 }
 
@@ -239,34 +308,47 @@ function drawChar(id, timeMs) {
 
 function drawScene(timeMs) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  // 床
-  ctx.fillStyle = "#1b2a1f";
+
+  // 壁
+  ctx.fillStyle = "#cfe0ee";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = "rgba(255,255,255,0.03)";
-  for (let x = 0; x < canvas.width; x += 30) {
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
-  }
-  for (let y = 0; y < canvas.height; y += 30) {
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+  ctx.fillStyle = "#bcd2e6";
+  ctx.fillRect(0, 0, canvas.width, ISO.originY + 4);
+  // 窓
+  ctx.fillStyle = "#eef7ff";
+  ctx.fillRect(40, 18, 70, 40);
+  ctx.fillRect(780, 18, 70, 40);
+  ctx.strokeStyle = "#9fb9d1";
+  ctx.strokeRect(40, 18, 70, 40);
+  ctx.strokeRect(780, 18, 70, 40);
+  ctx.beginPath();
+  ctx.moveTo(75, 18); ctx.lineTo(75, 58); ctx.moveTo(815, 18); ctx.lineTo(815, 58);
+  ctx.stroke();
+
+  // 床タイル（市松模様）
+  for (let gx = 0; gx <= 9; gx++) {
+    for (let gy = 0; gy <= 8; gy++) {
+      const color = (gx + gy) % 2 === 0 ? "#e7ddc8" : "#ddd2b8";
+      drawFloorTile(gx, gy, color);
+    }
   }
 
   // 完了棚
-  ctx.fillStyle = "#4a3b2a";
-  ctx.fillRect(LANES.done.x - 45, LANES.done.y - 30, 90, 14);
-  ctx.fillStyle = "#6b5a3f";
-  ctx.fillRect(LANES.done.x - 45, LANES.done.y - 4, 90, 8);
+  const donePos = isoPos(1, 5.5);
+  drawIsoBox(donePos.x, donePos.y, 26, 13, 34, "#6b5a3f", "#453a28", "#584a34");
+  ctx.fillStyle = "#fff8dc";
+  ctx.fillRect(donePos.x - 14, donePos.y - 46, 28, 6);
+  ctx.fillRect(donePos.x - 14, donePos.y - 36, 28, 6);
 
-  drawDesk(CHARACTERS.ceo.x, CHARACTERS.ceo.y, "plant");
-  drawDesk(CHARACTERS.pm.x, CHARACTERS.pm.y, "whiteboard");
-  drawDesk(CHARACTERS.eng.x, CHARACTERS.eng.y, "monitor");
-  drawDesk(CHARACTERS.des.x, CHARACTERS.des.y, "palette");
-  drawDesk(CHARACTERS.qa.x, CHARACTERS.qa.y, "clipboard");
-
+  // 奥行き順（d の小さい方から）に、小物とデスク+キャラクターを描画
   const bubbles = [];
-  for (const id of Object.keys(CHARACTERS)) {
-    const info = drawChar(id, timeMs);
-    if (info.bubbleText) bubbles.push({ id, ...info });
-  }
+  const objects = [
+    ...PROPS.map((p) => ({ d: p.d, draw: () => drawProp(p) })),
+    ...DESKS.map((cfg) => ({ d: cfg.d, draw: () => drawDeskUnit(cfg, bubbles, timeMs) })),
+  ];
+  objects.sort((a, b) => a.d - b.d);
+  for (const obj of objects) obj.draw();
+
   syncOverlayBubbles(bubbles);
 }
 
